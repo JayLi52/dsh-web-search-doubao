@@ -160,9 +160,17 @@ export class DoubaoSearchProvider {
 
     try {
       const payload = await response.json()
+      // feedcoop reports auth/config failures as HTTP 200 with an error
+      // envelope and `Result: null`; surface them instead of mapping to an
+      // empty result set.
+      const meta = payload?.ResponseMetadata?.Error
+      if (meta !== null && typeof meta === 'object' && typeof meta.Code === 'string') {
+        throw new Error(`Doubao API error: ${meta.Code} (${meta.Message ?? 'unknown'})`)
+      }
       return mapDoubaoResponse(payload)
     } catch (error) {
       if (isAbortError(error)) throw error
+      if (error instanceof Error && error.message.startsWith('Doubao API error:')) throw error
       throw new Error(`Doubao returned an unprocessable response body: ${String(error)}`)
     }
   }
