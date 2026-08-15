@@ -92,6 +92,28 @@ feedcoop `Result.Documents[]` → 接缝 `WebSearchSource`：`Url`→`url`（缺
 dsh --profile headless --patch ./wrong-key-test.yml "用 web_search 搜 海淀必去景点"
 ```
 
+## 分享给别人
+
+**profile 目录本身不可移植**（`package.json` 里是本机 `link:` 绝对路径；key 与模型配置按设计不在 profile 内）。分享"配方"：把本仓库链接发给对方，执行：
+
+```sh
+# 1. 装插件（自动挂载 + 自动切换搜索），并在 $DSH_HOME/.env 自备 token
+dsh plugin --profile web add github:JayLi52/dsh-web-search-doubao
+
+# 2.（可选）开 Claude Code 委托：先让包可解析
+#    npm 安装版：dsh plugin --profile web add @deepseek-ai/dsh-subagent-claude-code
+#    源码运行版：harness 仓库 apps/cli/package.json 加
+#      "@deepseek-ai/dsh-subagent-claude-code": "workspace:^" 后 pnpm install
+#    再在 ~/.dsh/profiles/web/cordis.patch.yml 追加：
+#      - insert:
+#          - id: subagent-claude-code
+#            name: '@deepseek-ai/dsh-subagent-claude-code'
+
+# 3.（可选）跳过 ~/.agents 共享技能注入：启动环境设 DSH_AGENTS_HOME=<空目录>
+```
+
+模型 key（`DEEPSEEK_API_KEY` 或 Models 页配置）由对方自备。
+
 ---
 
 <a id="english"></a>
