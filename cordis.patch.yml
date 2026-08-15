@@ -1,0 +1,6 @@
+# dsh-web-search-doubao bundle layer: insert the provider row into the entry
+# list. Selection is decided by the `web` seam's `searchProvider` config; the
+# profile's cordis.patch.yml points it at `doubao`.
+- insert:
+    - id: web-search-doubao
+      name: dsh-web-search-doubao
