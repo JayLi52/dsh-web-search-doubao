@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-search-doubao",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Doubao feedcoop global_search provider for the DeepSeek Harness web capability seam (ctx.web)",
   "type": "module",
   "main": "index.js",

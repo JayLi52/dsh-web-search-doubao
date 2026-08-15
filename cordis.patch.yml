@@ -1,6 +1,15 @@
-# dsh-web-search-doubao bundle layer: insert the provider row into the entry
-# list. Selection is decided by the `web` seam's `searchProvider` config; the
-# profile's cordis.patch.yml points it at `doubao`.
+# dsh-web-search-doubao bundle layer.
+#
+# 1. Insert the provider row into the entry list.
+# 2. Point the ctx.web seam's search selection at `doubao` so the plugin is
+#    usable right after `dsh plugin add`, with no manual patch. A later layer
+#    (the profile's own cordis.patch.yml) can still override the selection,
+#    e.g. back to `deepseek-official`.
 - insert:
     - id: web-search-doubao
       name: dsh-web-search-doubao
+
+- id: web
+  name: '@deepseek-ai/dsh-web'
+  config:
+    searchProvider: doubao

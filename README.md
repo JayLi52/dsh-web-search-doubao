@@ -2,49 +2,38 @@
 
 中文 | [English](#english)
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的**豆包联网搜索插件**：把字节跳动 feedcoop `global_search` API 接入 `ctx.web` 能力接缝，替换/补充内置的搜索提供方。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的**豆包联网搜索插件**：把字节跳动 feedcoop `global_search` API 接入 `ctx.web` 能力接缝，替换内置搜索提供方。
 
-这是一个**树外 bundle 插件**（out-of-tree bundle）：向 `ctx.web` 注册一个 `WebSearchProvider`，并自带 `cordis.patch.yml` 层，装入 profile 后自动挂载。**零运行时依赖**，不修改任何 harness 源码。
+这是一个**树外 bundle 插件**（out-of-tree bundle）：向 `ctx.web` 注册一个 `WebSearchProvider`（id: `doubao`），自带 `cordis.patch.yml` 层——装入 profile 后自动挂载**并自动把搜索选择切到 `doubao`**。**零运行时依赖**，不修改任何 harness 源码。
 
 ## 安装
 
-前提：已有一个可用的 DeepSeek Harness 检出（源码运行）或安装。在 harness 仓库根目录执行：
+在 harness 仓库根目录（源码运行用 `pnpm dsh ...`，安装版用 `dsh ...`）：
 
 ```sh
-# 方式一：从 git 直接安装
 dsh plugin --profile web add github:JayLi52/dsh-web-search-doubao
-
-# 方式二：本地检出后安装
-git clone https://github.com/JayLi52/dsh-web-search-doubao.git
-dsh plugin --profile web add ./dsh-web-search-doubao
 ```
 
-（源码运行方式下用 `pnpm dsh plugin ...`。）安装会把本包链接进 `web` profile，并将其 bundle 层加入 `dsh.profile.bundles`。
+安装会：把包链接进 profile、把它的 bundle 层加入 `dsh.profile.bundles`、挂载提供方、切换 `searchProvider: doubao`。装完即用，无需手改配置。
 
-## 配置
+## 配置 token
 
-安装只完成"挂载"，还要做两件事：**给 token** 和**切换选择**。编辑 `$DSH_HOME/profiles/web/cordis.patch.yml`（Windows 上通常是 `C:\Users\<你>\.dsh\profiles\web\cordis.patch.yml`）：
+只需提供 feedcoop Bearer token，推荐环境变量方式——在 `$DSH_HOME/.env`（Windows 默认 `C:\Users\<你>\.dsh\.env`）写一行：
+
+```sh
+DOUBAO_SEARCH_API_KEY=<你的-token>
+```
+
+然后**重启一次** `dsh web`（环境变量在启动时加载）。之后改 token 以外的配置都走 profile patch 热重载，不用再重启。
+
+也可以在 profile 的 `cordis.patch.yml` 里内联（覆盖环境变量）：
 
 ```yaml
-# 1. 给豆包提供方提供 Bearer token（二选一）：
-#    方式 A：直接写进配置
 - id: web-search-doubao
   name: dsh-web-search-doubao
   config:
-    apiKey: <你的-feedcoop-token>
-
-#    方式 B：走环境变量（在 $DSH_HOME/.env 里写
-#    DOUBAO_SEARCH_API_KEY=<token>，则无需上面这段）
-
-# 2. 把 ctx.web 接缝的搜索选择切到 doubao
-#    （id 定位的 patch 会整体替换该行 config）
-- id: web
-  name: '@deepseek-ai/dsh-web'
-  config:
-    searchProvider: doubao
+    apiKey: <你的-token>
 ```
-
-保存即生效（profile patch 有 HMR 热重载）；若用方式 A 改了 bundle 层内容或首次安装，重启 `dsh web`。
 
 验证组合结果：
 
@@ -52,7 +41,16 @@ dsh plugin --profile web add ./dsh-web-search-doubao
 dsh --profile web --dump-config | grep -A3 web-search-doubao
 ```
 
-之后在 Web UI 里让模型联网搜索（`web_search` 工具），走的就是豆包搜索。想切回内置搜索，把 `searchProvider` 改回 `deepseek-official` 即可，无需卸载插件。
+在 Web UI 新会话里让模型联网搜索（`web_search` 工具）即走豆包。想切回内置搜索，在 profile 的 `cordis.patch.yml` 加：
+
+```yaml
+- id: web
+  name: '@deepseek-ai/dsh-web'
+  config:
+    searchProvider: deepseek-official
+```
+
+（profile patch 晚于 bundle 层应用，后写者赢。）
 
 ## 配置项
 
@@ -62,26 +60,37 @@ dsh --profile web --dump-config | grep -A3 web-search-doubao
 | `apiKeyEnv` | `DOUBAO_SEARCH_API_KEY` | 存放 token 的环境变量名 |
 | `baseURL` | `https://open.feedcoopapi.com` | API 基址 |
 | `docCount` | `10` | 请求未带 `maxResults` 时的默认 `DocCount` |
-| `maxSnippetLength` | `300` | 每条结果的摘要长度上限（对应 API 的 `MaxSnippetLength`） |
+| `maxSnippetLength` | `300` | 每条结果摘要长度上限 |
 
 ## 映射规则
 
-feedcoop 返回的 `Result.Documents[]` 被规范化为接缝要求的 `WebSearchSource`：
+feedcoop `Result.Documents[]` → 接缝 `WebSearchSource`：`Url`→`url`（缺失丢弃）、`Title`→`title`、`Snippet[]` 中 `Type==='text'` 的 `Text` 换行拼接→`snippet`、`DocumentInfo.PublishTime`→`publishedAt`。`maxResults` 截断由接缝负责；图片类 Snippet 忽略。feedcoop 的错误信封（HTTP 200 + `ResponseMetadata.Error`，如 `invalid_api_key`）会被抛成显式错误，不会静默成"无结果"。
 
-| feedcoop 字段 | 接缝字段 |
+## 排障
+
+| 症状 | 原因与处理 |
 |---|---|
-| `Url` | `url`（缺失则丢弃该条） |
-| `Title` | `title` |
-| `Snippet[]` 中 `Type === 'text'` 的 `Text`（换行拼接） | `snippet` |
-| `DocumentInfo.PublishTime`（ISO-8601） | `publishedAt` |
+| 工具调用报 `unknown tool ""`，模型只剩 thinking 死循环 | **不是本插件的问题**：harness 的 `llm-deepseek` 适配器对"续包带空串 id/name"的流（DashScope 兼容模式等 OpenAI 兼容端点）有解析 bug，会把工具名覆盖成空串。修复见 deepseek-harness `packages/llm/llm-deepseek/src/translate.ts`（仅当非空才覆盖）。用 DeepSeek 官方端点不受影响 |
+| `Doubao API error: invalid_api_key` | token 错或未设置；检查 `$DSH_HOME/.env` 或 patch 里的 `apiKey`，改 env 需重启 |
+| `WEB_PROVIDER_CONFIGURED_UNAVAILABLE` | 选了 `doubao` 但 `available()` 为 false——即没配 token |
+| `WEB_PROVIDER_AMBIGUOUS` | 多个可用提供方且没配 `searchProvider`；显式指定 id |
+| 改了 `cordis.patch.yml` 没生效 | patch 是热重载的；若整层解析失败会保留旧树并打日志，检查 YAML 是否为顶层数组 |
 
-`maxResults` 的最终截断由接缝负责；图片类 Snippet 被忽略。
+## 自证路由（A/B）
 
-## 常见问题
+怀疑搜索没走豆包时，用 `--patch` 覆盖层投毒 key 跑一次性任务：错 key 必报 `invalid_api_key`（或空结果），真 key 正常——两次唯一变量是 doubao 的 key，即可证明路由。
 
-**`patch: entry "web" not found`** —— patch 文件不是顶层 YAML 数组，或 id 写错。
-**搜索报 `WEB_PROVIDER_UNAVAILABLE`** —— token 没配上（`available()` 返回 false），检查 `apiKey` / 环境变量。
-**`WEB_PROVIDER_AMBIGUOUS`** —— 注册了多个可用提供方但没配 `searchProvider`，显式指定 id 即可。
+```yaml
+# wrong-key-test.yml
+- id: web-search-doubao
+  name: dsh-web-search-doubao
+  config:
+    apiKey: sk-invalid-for-ab-test-0000000000
+```
+
+```sh
+dsh --profile headless --patch ./wrong-key-test.yml "用 web_search 搜 海淀必去景点"
+```
 
 ---
 
@@ -91,57 +100,54 @@ feedcoop 返回的 `Result.Documents[]` 被规范化为接缝要求的 `WebSearc
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) web
 capability seam (`ctx.web`) search provider backed by the Doubao / ByteDance
-feedcoop `global_search` API.
-
-This is an **out-of-tree bundle plugin**: it registers a `WebSearchProvider`
-into the `ctx.web` seam and ships a `cordis.patch.yml` layer that mounts
-itself when installed into a dsh profile. Zero runtime dependencies; no
-harness source changes.
+feedcoop `global_search` API. Out-of-tree bundle plugin: registers a
+`WebSearchProvider` (id `doubao`) and ships a `cordis.patch.yml` layer that
+mounts it **and switches the seam's search selection to `doubao`** on install.
+Zero runtime dependencies; no harness source changes.
 
 ## Install
 
 ```sh
 dsh plugin --profile web add github:JayLi52/dsh-web-search-doubao
-# or from a local checkout:
-dsh plugin --profile web add ./dsh-web-search-doubao
 ```
 
-## Configure
+## Token
 
-Edit `$DSH_HOME/profiles/web/cordis.patch.yml`:
-
-```yaml
-# 1. Supply the bearer token (or set $DOUBAO_SEARCH_API_KEY instead)
-- id: web-search-doubao
-  name: dsh-web-search-doubao
-  config:
-    apiKey: <your-feedcoop-token>
-
-# 2. Point the seam's search selection at this provider
-- id: web
-  name: '@deepseek-ai/dsh-web'
-  config:
-    searchProvider: doubao
-```
-
-Verify with `dsh --profile web --dump-config`.
+Set `DOUBAO_SEARCH_API_KEY=<token>` in `$DSH_HOME/.env` and restart once, or
+inline it via the profile patch (`config.apiKey` on the `web-search-doubao`
+row). Verify with `dsh --profile web --dump-config`. To switch back to the
+shipped provider, override `searchProvider: deepseek-official` on the `web`
+row in the profile patch (later layers win).
 
 ## Config fields
 
 | Field | Default | Meaning |
 |---|---|---|
-| `apiKey` | `''` | Bearer token; falls back to `$<apiKeyEnv>`. Empty → provider unavailable. |
-| `apiKeyEnv` | `DOUBAO_SEARCH_API_KEY` | Env var holding the bearer token. |
-| `baseURL` | `https://open.feedcoopapi.com` | Endpoint base; the search path is appended. |
-| `docCount` | `10` | Default `DocCount` when a request carries no `maxResults`. |
-| `maxSnippetLength` | `300` | `MaxSnippetLength` sent per request. |
+| `apiKey` | `''` | Bearer token; falls back to `$<apiKeyEnv>`. Empty → unavailable. |
+| `apiKeyEnv` | `DOUBAO_SEARCH_API_KEY` | Env var holding the token. |
+| `baseURL` | `https://open.feedcoopapi.com` | Endpoint base. |
+| `docCount` | `10` | Default `DocCount` without `maxResults`. |
+| `maxSnippetLength` | `300` | `MaxSnippetLength` per request. |
 
-## Mapping
+## Mapping & errors
 
-The feedcoop `Result.Documents[]` shape is mapped onto the seam's normalized
-`WebSearchSource` (`url` / `title` / `snippet` / `publishedAt`). Snippet text
-parts (`Snippet[].Type === 'text'`) are joined with newlines; image parts are
-ignored; the seam owns the final `maxResults` truncation.
+`Documents[]` maps to `WebSearchSource` (`url`/`title`/`snippet`/`publishedAt`);
+text-type snippet parts joined with newlines; image parts ignored; the seam
+owns `maxResults` truncation. feedcoop error envelopes (HTTP 200 +
+`ResponseMetadata.Error`, e.g. `invalid_api_key`) are thrown as explicit
+errors, never silently mapped to "no results".
+
+## Troubleshooting
+
+- `unknown tool ""` with endless thinking: **not this plugin** — the harness
+  `llm-deepseek` adapter overwrites parsed tool-call name/id with the empty
+  strings that OpenAI-compatible endpoints (e.g. DashScope) send on
+  continuation chunks. Fix: only overwrite when non-empty, in
+  `packages/llm/llm-deepseek/src/translate.ts`. The official DeepSeek endpoint
+  is unaffected.
+- `invalid_api_key`: wrong/missing token; env changes need a restart.
+- `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`: `doubao` selected but no token set.
+- `WEB_PROVIDER_AMBIGUOUS`: several usable providers, no `searchProvider` set.
 
 ## License
 
